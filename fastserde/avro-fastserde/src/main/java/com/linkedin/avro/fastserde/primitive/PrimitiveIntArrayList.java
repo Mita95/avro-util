@@ -9,11 +9,11 @@ public class PrimitiveIntArrayList extends PrimitiveArrayList<Integer, Primitive
   public static final Schema SCHEMA = Schema.createArray(Schema.create(Schema.Type.INT));
 
   public PrimitiveIntArrayList(int capacity) {
-    super(capacity);
+    super(capacity, SCHEMA);
   }
 
   public PrimitiveIntArrayList() {
-    super();
+    super(10, SCHEMA);
   }
 
   @Override

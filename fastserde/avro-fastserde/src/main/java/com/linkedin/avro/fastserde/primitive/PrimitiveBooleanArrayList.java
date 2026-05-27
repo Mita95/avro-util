@@ -8,11 +8,11 @@ public class PrimitiveBooleanArrayList extends PrimitiveArrayList<Boolean, Primi
   public static final Schema SCHEMA = Schema.createArray(Schema.create(Schema.Type.BOOLEAN));
 
   public PrimitiveBooleanArrayList(int capacity) {
-    super(capacity);
+    super(capacity, SCHEMA);
   }
 
   public PrimitiveBooleanArrayList() {
-    super();
+    super(10, SCHEMA);
   }
 
   @Override

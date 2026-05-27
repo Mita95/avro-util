@@ -9,11 +9,11 @@ public class PrimitiveDoubleArrayList extends PrimitiveArrayList<Double, Primiti
   public static final Schema SCHEMA = Schema.createArray(Schema.create(Schema.Type.DOUBLE));
 
   public PrimitiveDoubleArrayList(int capacity) {
-    super(capacity);
+    super(capacity, SCHEMA);
   }
 
   public PrimitiveDoubleArrayList() {
-    super();
+    super(10, SCHEMA);
   }
 
   @Override

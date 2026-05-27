@@ -1,23 +1,18 @@
 package com.linkedin.avro.fastserde.primitive;
 
-import java.util.AbstractList;
 import java.util.Iterator;
+import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericArray;
-import org.apache.avro.generic.GenericContainer;
 import org.apache.avro.generic.GenericData;
 
 
-public abstract class PrimitiveArrayList<T, L, A> extends AbstractList<T>
-    implements GenericContainer, Comparable<GenericArray<T>> {
+public abstract class PrimitiveArrayList<T, L, A> extends GenericData.Array<T> {
   private int size = 0;
   protected A elementsArray;
 
-  public PrimitiveArrayList(int capacity) {
+  protected PrimitiveArrayList(int capacity, Schema schema) {
+    super(0, schema);
     this.elementsArray = newArray(capacity);
-  }
-
-  public PrimitiveArrayList() {
-    this(10);
   }
 
   // Abstract functions required by child classes
@@ -56,6 +51,38 @@ public abstract class PrimitiveArrayList<T, L, A> extends AbstractList<T>
   @Override
   public void clear() {
     size = 0;
+  }
+
+  @Override
+  public void reset() {
+    size = 0;
+  }
+
+  @Override
+  public void prune() {
+    // No-op: primitive arrays hold values, not object references, so there is nothing to release
+    // for GC by trimming the tail of the backing array.
+  }
+
+  @Override
+  public T peek() {
+    // GenericData.Array#peek() returns the slot just past size so callers can reuse a previously
+    // populated Object element. That reuse pattern is meaningless for primitive types — there is
+    // no mutable object to recycle — so we always return null.
+    return null;
+  }
+
+  @Override
+  public void reverse() {
+    int left = 0;
+    int right = size - 1;
+    while (left < right) {
+      T tmp = get(left);
+      set(left, get(right));
+      set(right, tmp);
+      left++;
+      right--;
+    }
   }
 
   @Override

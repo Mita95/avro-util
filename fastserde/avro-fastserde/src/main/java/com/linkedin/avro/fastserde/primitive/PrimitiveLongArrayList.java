@@ -9,11 +9,11 @@ public class PrimitiveLongArrayList extends PrimitiveArrayList<Long, PrimitiveLo
   public static final Schema SCHEMA = Schema.createArray(Schema.create(Schema.Type.LONG));
 
   public PrimitiveLongArrayList(int capacity) {
-    super(capacity);
+    super(capacity, SCHEMA);
   }
 
   public PrimitiveLongArrayList() {
-    super();
+    super(10, SCHEMA);
   }
 
   @Override

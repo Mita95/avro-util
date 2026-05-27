@@ -6,7 +6,6 @@ import java.nio.ByteBuffer;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
-import java.util.AbstractList;
 import java.util.Collection;
 import java.util.Iterator;
 import org.apache.avro.Schema;
@@ -25,19 +24,21 @@ import org.apache.commons.lang3.ArrayUtils;
  *   regular functions are called (e.g.: {@link #get(int)}, for compatibility purposes. In order to avoid
  *   boxing, the {@link #getPrimitive(int)} function can be used instead.
 
- * - It does not maintain a reference to a {@link Schema} instance, since that schema would always be the
- *   same. Instead, it defines a static {@link #SCHEMA} which is used by all instances.
-
  * - It re-implements {@link #compareTo(GenericArray)}, {@link #equals(Object)} and {@link #hashCode()}
  *   in order to leverage the primitive types, rather than causing unintended boxing.
 
  *   Using VarHandle(JDK9+ API) to speed up float-array deserialization: We allocate byte array to store the raw bytes
  *   from BinaryDecoder and deserialize them only during array element access. We cache the results into the elements
  *   array after the first get access of the array so that sub-sequent array access are fast.
+
+ *   This class extends {@link GenericData.Array} so that legacy callers which downcast deserialized values to
+ *   {@code GenericData.Array} continue to work regardless of whether the value came from vanilla Avro or from
+ *   fastserde. The parent's internal {@code Object[]} buffer is never used — all reads and writes go through the
+ *   primitive {@link #elements} array (or its packed-byte form in {@link #byteBuffer}).
+
  *   TODO: Provide arrays for other primitive types.
  */
-public class BufferBackedPrimitiveFloatList extends AbstractList<Float>
-    implements GenericArray<Float>, Comparable<GenericArray<Float>>, PrimitiveFloatList {
+public class BufferBackedPrimitiveFloatList extends GenericData.Array<Float> implements PrimitiveFloatList {
   private static final float[] EMPTY = new float[0];
   private static final int FLOAT_SIZE = Float.BYTES;
   private static final Schema FLOAT_SCHEMA = Schema.create(Schema.Type.FLOAT);
@@ -51,12 +52,14 @@ public class BufferBackedPrimitiveFloatList extends AbstractList<Float>
   private static final VarHandle VH = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.LITTLE_ENDIAN);
 
   public BufferBackedPrimitiveFloatList(int capacity) {
+    super(0, SCHEMA);
     if (capacity != 0) {
       elements = new float[capacity];
     }
   }
 
   public BufferBackedPrimitiveFloatList(Collection<Float> c) {
+    super(0, SCHEMA);
     if (c != null) {
       elements = new float[c.size()];
       addAll(c);
@@ -178,6 +181,17 @@ public class BufferBackedPrimitiveFloatList extends AbstractList<Float>
   @Override
   public void clear() {
     size = 0;
+  }
+
+  @Override
+  public void reset() {
+    size = 0;
+  }
+
+  @Override
+  public void prune() {
+    // No-op: primitive arrays hold values, not object references, so there is nothing to release
+    // for GC by trimming the tail of the backing array.
   }
 
   private int getCapacity() {

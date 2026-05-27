@@ -9,11 +9,11 @@ public class PrimitiveFloatArrayList extends PrimitiveArrayList<Float, Primitive
   public static final Schema SCHEMA = Schema.createArray(Schema.create(Schema.Type.FLOAT));
 
   public PrimitiveFloatArrayList(int capacity) {
-    super(capacity);
+    super(capacity, SCHEMA);
   }
 
   public PrimitiveFloatArrayList() {
-    super();
+    super(10, SCHEMA);
   }
 
   @Override
