@@ -1,0 +1,61 @@
+{
+  "namespace": "com.linkedin.avro.fastserde.generated.avro",
+  "name": "NestedEnumArrayTest",
+  "type": "record",
+  "fields": [
+    {
+      "name": "nestedEnumArray",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "name": "NestedArrayEnum",
+            "type": "enum",
+            "symbols": ["A", "B", "C"]
+          }
+        }
+      }
+    },
+    {
+      "name": "tripleNestedEnumArray",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": "NestedArrayEnum"
+          }
+        }
+      }
+    },
+    {
+      "name": "nestedEnumArrayInMap",
+      "type": {
+        "type": "map",
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": "NestedArrayEnum"
+          }
+        }
+      }
+    },
+    {
+      "name": "nestedFixedArray",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "name": "NestedArrayFixed",
+            "type": "fixed",
+            "size": 2
+          }
+        }
+      }
+    }
+  ]
+}

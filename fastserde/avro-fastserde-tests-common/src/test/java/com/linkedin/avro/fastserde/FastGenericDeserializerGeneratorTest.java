@@ -93,6 +93,124 @@ public class FastGenericDeserializerGeneratorTest {
     Assert.assertEquals("A", record.get("testEnum").toString());
   }
 
+  @Test(groups = {"deserializationTest"}, dataProvider = "Implementation")
+  public void shouldReadNestedArrayOfEnums(Implementation implementation) {
+    // given
+    Schema enumSchema = createEnumSchema("testEnum", new String[]{"A", "B", "C"});
+    Schema nestedEnumArraySchema = Schema.createArray(Schema.createArray(enumSchema));
+
+    List<List<Object>> nestedEnums = Arrays.asList(
+        Arrays.asList(AvroCompatibilityHelper.newEnumSymbol(enumSchema, "A"),
+            AvroCompatibilityHelper.newEnumSymbol(enumSchema, "B")),
+        Collections.singletonList(AvroCompatibilityHelper.newEnumSymbol(enumSchema, "C")));
+
+    // when
+    List<List<Object>> decoded = implementation.decode(nestedEnumArraySchema, nestedEnumArraySchema,
+        genericDataAsDecoder(nestedEnums, nestedEnumArraySchema));
+
+    // then
+    Assert.assertEquals(decoded.size(), 2);
+    Assert.assertEquals(decoded.get(0).get(0).toString(), "A");
+    Assert.assertEquals(decoded.get(0).get(1).toString(), "B");
+    Assert.assertEquals(decoded.get(1).get(0).toString(), "C");
+    Assert.assertEquals(((GenericData.Array<?>) decoded.get(0)).getSchema(),
+        nestedEnumArraySchema.getElementType());
+  }
+
+  @Test(groups = {"deserializationTest"}, dataProvider = "Implementation")
+  public void shouldReadNestedArrayOfEnumsPromotedToUnion(Implementation implementation) {
+    // given - writer has a plain nested array field, reader wrapped the same field in a union
+    Schema enumSchema = createEnumSchema("testEnum", new String[]{"A", "B", "C"});
+    Schema nestedEnumArraySchema = Schema.createArray(Schema.createArray(enumSchema));
+    Schema writerSchema = createRecord(createField("nestedEnumArray", nestedEnumArraySchema));
+    Schema readerSchema = createRecord(createUnionFieldWithNull("nestedEnumArray", nestedEnumArraySchema));
+
+    GenericRecord originalRecord = new GenericData.Record(writerSchema);
+    originalRecord.put("nestedEnumArray", Arrays.asList(
+        Arrays.asList(AvroCompatibilityHelper.newEnumSymbol(enumSchema, "A"),
+            AvroCompatibilityHelper.newEnumSymbol(enumSchema, "B")),
+        Collections.singletonList(AvroCompatibilityHelper.newEnumSymbol(enumSchema, "C"))));
+
+    // when
+    GenericRecord record = implementation.decode(writerSchema, readerSchema, genericDataAsDecoder(originalRecord));
+
+    // then
+    List<List<Object>> decoded = (List<List<Object>>) record.get("nestedEnumArray");
+    Assert.assertEquals(decoded.size(), 2);
+    Assert.assertEquals(decoded.get(0).get(0).toString(), "A");
+    Assert.assertEquals(decoded.get(0).get(1).toString(), "B");
+    Assert.assertEquals(decoded.get(1).get(0).toString(), "C");
+  }
+
+  @Test(groups = {"deserializationTest"}, dataProvider = "Implementation")
+  public void shouldReadNestedArrayOfEnumsDemotedFromUnion(Implementation implementation) {
+    // given - writer has the union, reader dropped it
+    Schema enumSchema = createEnumSchema("testEnum", new String[]{"A", "B", "C"});
+    Schema nestedEnumArraySchema = Schema.createArray(Schema.createArray(enumSchema));
+    Schema writerSchema = createRecord(createUnionFieldWithNull("nestedEnumArray", nestedEnumArraySchema));
+    Schema readerSchema = createRecord(createField("nestedEnumArray", nestedEnumArraySchema));
+
+    GenericRecord originalRecord = new GenericData.Record(writerSchema);
+    originalRecord.put("nestedEnumArray", Collections.singletonList(
+        Collections.singletonList(AvroCompatibilityHelper.newEnumSymbol(enumSchema, "A"))));
+
+    // when
+    GenericRecord record = implementation.decode(writerSchema, readerSchema, genericDataAsDecoder(originalRecord));
+
+    // then
+    List<List<Object>> decoded = (List<List<Object>>) record.get("nestedEnumArray");
+    Assert.assertEquals(decoded.size(), 1);
+    Assert.assertEquals(decoded.get(0).get(0).toString(), "A");
+  }
+
+  @Test(groups = {"deserializationTest"}, dataProvider = "Implementation")
+  public void shouldReadNestedMapOfEnumsPromotedToUnion(Implementation implementation) {
+    // given - writer has a plain nested map field, reader wrapped the same field in a union
+    Schema enumSchema = createEnumSchema("testEnum", new String[]{"A", "B", "C"});
+    Schema nestedEnumMapSchema = Schema.createMap(Schema.createMap(enumSchema));
+    Schema writerSchema = createRecord(createField("nestedEnumMap", nestedEnumMapSchema));
+    Schema readerSchema = createRecord(createUnionFieldWithNull("nestedEnumMap", nestedEnumMapSchema));
+
+    Map<String, Object> innerMap = new HashMap<>();
+    innerMap.put("inner", AvroCompatibilityHelper.newEnumSymbol(enumSchema, "A"));
+    Map<String, Object> outerMap = new HashMap<>();
+    outerMap.put("outer", innerMap);
+
+    GenericRecord originalRecord = new GenericData.Record(writerSchema);
+    originalRecord.put("nestedEnumMap", outerMap);
+
+    // when
+    GenericRecord record = implementation.decode(writerSchema, readerSchema, genericDataAsDecoder(originalRecord));
+
+    // then
+    Map<Utf8, Map<Utf8, Object>> decoded = (Map<Utf8, Map<Utf8, Object>>) record.get("nestedEnumMap");
+    Assert.assertEquals(decoded.get(new Utf8("outer")).get(new Utf8("inner")).toString(), "A");
+  }
+
+  @Test(groups = {"deserializationTest"}, dataProvider = "Implementation")
+  public void shouldReadNestedMapOfEnumsDemotedFromUnion(Implementation implementation) {
+    // given - writer has the union, reader dropped it
+    Schema enumSchema = createEnumSchema("testEnum", new String[]{"A", "B", "C"});
+    Schema nestedEnumMapSchema = Schema.createMap(Schema.createMap(enumSchema));
+    Schema writerSchema = createRecord(createUnionFieldWithNull("nestedEnumMap", nestedEnumMapSchema));
+    Schema readerSchema = createRecord(createField("nestedEnumMap", nestedEnumMapSchema));
+
+    Map<String, Object> innerMap = new HashMap<>();
+    innerMap.put("inner", AvroCompatibilityHelper.newEnumSymbol(enumSchema, "B"));
+    Map<String, Object> outerMap = new HashMap<>();
+    outerMap.put("outer", innerMap);
+
+    GenericRecord originalRecord = new GenericData.Record(writerSchema);
+    originalRecord.put("nestedEnumMap", outerMap);
+
+    // when
+    GenericRecord record = implementation.decode(writerSchema, readerSchema, genericDataAsDecoder(originalRecord));
+
+    // then
+    Map<Utf8, Map<Utf8, Object>> decoded = (Map<Utf8, Map<Utf8, Object>>) record.get("nestedEnumMap");
+    Assert.assertEquals(decoded.get(new Utf8("outer")).get(new Utf8("inner")).toString(), "B");
+  }
+
   @DataProvider(name = "Implementation")
   public static Object[][] implementations() {
     return new Object[][]{

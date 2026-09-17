@@ -64,6 +64,8 @@ public class FastDeserializerGenerator<T, U extends GenericData> extends FastDes
   private static final String DECODER = "decoder";
   private static final String VAR_NAME_FOR_REUSE = "reuse";
   private static final String VAR_NAME_FOR_CUSTOMIZATION = "customization";
+  private static final String ARRAY_END_SYMBOL_NAME = "array-end";
+  private static final String MAP_END_SYMBOL_NAME = "map-end";
 
   private static int FIELDS_PER_POPULATION_METHOD = 20;
 
@@ -779,25 +781,10 @@ public class FastDeserializerGenerator<T, U extends GenericData> extends FastDes
                 ((Symbol.UnionAdjustAction) symbol).symToParse);
       }
 
-      //See processMap for a description of this logic
-      Symbol valuesActionSymbol = null;
-      int arrayEndsToSkip = arrayReaderSchema.getType().equals(Schema.Type.ARRAY) && arrayReaderSchema.getElementType().getType().equals(Schema.Type.ARRAY) ? 1 : 0;
-      int arrayEndsFound = 0;
-      for (Symbol symbol: action.getSymbol().production) {
-        if (Symbol.Kind.REPEATER.equals(symbol.kind) && "array-end".equals(
-                getSymbolPrintName(((Symbol.Repeater) symbol).end))) {
-          if(arrayEndsFound < arrayEndsToSkip) {
-            arrayEndsFound++;
-            continue;
-          }
-          valuesActionSymbol = symbol;
-          break;
-        }
-      }
-
-      if (valuesActionSymbol == null) {
-        throw new FastDeserializerGeneratorException("Unable to determine action for array: " + name);
-      }
+      //See resolveChildActionSymbol for a description of this logic
+      Symbol valuesActionSymbol = resolveChildActionSymbol(action.getSymbol(), ARRAY_END_SYMBOL_NAME,
+          Schema.Type.ARRAY.equals(effectiveArrayReaderSchema.getElementType().getType()),
+          "Unable to determine action for array: " + name);
 
       action =
           FieldAction.fromValues(arraySchema.getElementType().getType(), action.getShouldRead(), valuesActionSymbol);
@@ -920,6 +907,64 @@ public class FastDeserializerGenerator<T, U extends GenericData> extends FastDes
   }
 
   /**
+   * Resolves the grammar symbol that drives the array element / map value currently being generated.
+   *
+   * <p>{@link ResolvingGrammarGenerator} emits one {@link Symbol.Repeater} per array/map level, with each
+   * repeater referencing itself at {@code production[0]}. {@code containerSymbol} is either that repeater
+   * directly (a record field, already resolved by {@link #seekFieldAction}) or an enclosing symbol - the
+   * grammar root for a top-level schema, or the parent's repeater for a value/element reached through a
+   * map or array - with the container's repeater buried somewhere in its production. Scanning from index 0
+   * finds the container's own repeater either way.
+   *
+   * <p>A same-kind child (array-of-array, map-of-map) is driven by its own repeater instead, nested in the
+   * container repeater's body, found by scanning again past the self-reference at index 0. A fixed skip
+   * count can't do this: it only matches the record-field case and misses nesting reached top-level or
+   * through a map.
+   *
+   * @param containerSymbol the symbol the container was reached with
+   * @param endSymbolName {@link #ARRAY_END_SYMBOL_NAME} or {@link #MAP_END_SYMBOL_NAME}
+   * @param childIsSameKind whether the element / value is itself an array / a map
+   * @param errorMessage message to fail with when the expected repeater is absent
+   * @return the symbol to hand down to the child, never {@code null}
+   */
+  private static Symbol resolveChildActionSymbol(Symbol containerSymbol, String endSymbolName,
+      boolean childIsSameKind, String errorMessage) {
+    Symbol containerRepeater = findRepeater(containerSymbol, endSymbolName, 0);
+    if (containerRepeater == null) {
+      throw new FastDeserializerGeneratorException(errorMessage);
+    }
+    if (!childIsSameKind) {
+      return containerRepeater;
+    }
+
+    /* Start past production[0], which is the container repeater itself. */
+    Symbol childRepeater = findRepeater(containerRepeater, endSymbolName, 1);
+    if (childRepeater == null) {
+      throw new FastDeserializerGeneratorException(errorMessage);
+    }
+    return childRepeater;
+  }
+
+  /**
+   * Finds the first {@link Symbol.Repeater} in {@code symbol}'s production, from {@code fromIndex} on,
+   * whose end symbol prints as {@code endSymbolName}.
+   */
+  private static Symbol findRepeater(Symbol symbol, String endSymbolName, int fromIndex) {
+    Symbol[] production = symbol.production;
+    if (production == null) {
+      return null;
+    }
+    for (int i = fromIndex; i < production.length; i++) {
+      Symbol candidate = production[i];
+      if (Symbol.Kind.REPEATER.equals(candidate.kind) && endSymbolName.equals(
+          getSymbolPrintName(((Symbol.Repeater) candidate).end))) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Return a JExpression, which will read a string from decoder and construct a stringable object.
    *
    * @param stringbleClass
@@ -944,29 +989,12 @@ public class FastDeserializerGenerator<T, U extends GenericData> extends FastDes
       Supplier<JExpression> reuseSupplier, Supplier<JExpression> customizationSupplier) {
 
     /*
-     * Determine the action symbol for Map value. {@link ResolvingGrammarGenerator} generates
-     * resolving grammar symbols with reversed order of production sequence. If this symbol is
-     * a terminal, its production list will be <code>null</code>. Otherwise the production list
-     * holds the sequence of the symbols that forms this symbol.
+     * The action symbol for the map value is resolved by {@link #resolveChildActionSymbol}, which also
+     * documents how the grammar symbols are laid out.
      *
-     * The {@link FastDeserializerGenerator.generateDeserializer} tries to proceed as a depth-first,
-     * left-to-right traversal of the schema. So for a nested Map, we need to iterate production list
-     * in reverse order to get the correct "map-end" symbol of internal Maps. However, if the map's value type
-     * is a record which contains a nested map we need to still use the outer map's production.
-     *
-     * Assume we are processing a Map it's value type is a map. In this case the production for the fieldAction of this map will be
-     * <code> map-end1, map-end2, map-start2, string</code>. map-end1 is for the outer map and map-end2 is for the inner map.
-     *  When we create a field action for the inner map we must give it the symbol map-end2 which is the second map-end
-     *  we see in the production. If we had even more levels of nesting, this would still hold.
-     *
-     * Now assume we are processing a map and the value type is a record which contains a map. In this case,
-     *  the production for the fieldAction of this map will be <code> map-end1, map-end2, map-start2, fieldAdjustAction, string</code>.
-     * Notice how similar this is to the previous case with just one additional fieldAdjustAction to help us differentiate.
-     * In this case, to process the record correctly it needs to have a symbol list which has [fieldAdjustAction map-start2 map-end2].
-     * However, our logic to create actionIterator for a record is much more lax and will accept additional symbols
-     * before the fieldAdjustAction and skip them. Moreover, it also accepts additional symbols after the last symbol
-     * in the record which it just ignores. This, if we give it map-end2's production it will work just fine.
-     * Same applies to arrays where we look for an array-end in the array processing logic to do something
+     * Worth noting here: a value that is a record containing a map gets this map's own repeater, not the
+     * inner map's. That works because the record's actionIterator is lax - it skips symbols ahead of the
+     * fieldAdjustAction and ignores whatever trails the record's last symbol. Arrays behave the same way.
      */
     Schema effectiveMapReaderSchema = mapReaderSchema;
     if (action.getShouldRead()) {
@@ -997,24 +1025,9 @@ public class FastDeserializerGenerator<T, U extends GenericData> extends FastDes
                 ((Symbol.UnionAdjustAction) symbol).symToParse);
       }
 
-      Symbol valuesActionSymbol = null;
-      int mapEndsToSkip = mapReaderSchema.getType().equals(Schema.Type.MAP) && mapReaderSchema.getValueType().getType().equals(Schema.Type.MAP) ? 1 : 0;
-      int mapEndsFound = 0;
-      for (Symbol symbol: action.getSymbol().production) {
-        if (Symbol.Kind.REPEATER.equals(symbol.kind) && "map-end".equals(
-            getSymbolPrintName(((Symbol.Repeater) symbol).end))) {
-            if(mapEndsFound < mapEndsToSkip) {
-              mapEndsFound++;
-              continue;
-            }
-          valuesActionSymbol = symbol;
-          break;
-        }
-      }
-
-      if (valuesActionSymbol == null) {
-        throw new FastDeserializerGeneratorException("unable to determine action for map: " + name);
-      }
+      Symbol valuesActionSymbol = resolveChildActionSymbol(action.getSymbol(), MAP_END_SYMBOL_NAME,
+          Schema.Type.MAP.equals(effectiveMapReaderSchema.getValueType().getType()),
+          "unable to determine action for map: " + name);
 
       action = FieldAction.fromValues(mapSchema.getValueType().getType(), action.getShouldRead(), valuesActionSymbol);
     } else {
